@@ -2,3 +2,4 @@ atlas.exe
 test_robot.exe
 *.exe
 build/
+include/practice/

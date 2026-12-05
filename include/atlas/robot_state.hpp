@@ -1,5 +1,7 @@
 #pragma once
 #include <iostream>
+#include "logger.hpp"
+#include <string>
 enum class OperatingMode{
     RUNNING,
     FAULT,
@@ -35,29 +37,21 @@ const char* modeToString(OperatingMode mode){
     return "UNKNOWN";
 };
 
-bool transitionTo(RobotState& state, OperatingMode next_mode){
+bool transitionTo(RobotState& state, OperatingMode next_mode, Logger& logger){
     OperatingMode current_mode = state.mode;
     if (state.estop_pressed){
         state.mode = OperatingMode::SAFE_STOP;
-        std::cout << modeToString(current_mode)
-                  << " -> "
-                  << modeToString(state.mode)
-                  << std::endl;
+        if(current_mode!=state.mode)
+            logger.log(LogLevel::WARN, std::string(modeToString(current_mode))+" -> "+std::string(modeToString(state.mode))+"(E-stop pressed)");
         return true;
     };
     if((current_mode==OperatingMode::BOOTING && next_mode ==OperatingMode::READY)
     ||(current_mode==OperatingMode::READY && next_mode==OperatingMode::RUNNING)){
         state.mode = next_mode;
-        std::cout << modeToString(current_mode)
-            << " -> "
-            << modeToString(state.mode)
-            << std::endl;
+        logger.log(LogLevel::INFO, std::string(modeToString(current_mode))+" -> "+std::string(modeToString(next_mode)));
         return true;
     };
-    std::cout << modeToString(current_mode)
-        << " -> "
-        << modeToString(next_mode)
-        << " rejected"
-        << std::endl;
+
+    logger.log(LogLevel::ERROR,std::string(modeToString(current_mode))+" -> "+std::string(modeToString(next_mode)) +" rejected.");
     return false;  
 };

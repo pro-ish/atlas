@@ -4,6 +4,7 @@ class   IMotor{
     virtual void setVelocity(double velocity) = 0;
     virtual void stop() = 0;
     virtual bool healthy() = 0;
+    virtual double velocity() const = 0;
     virtual ~IMotor() = default;
 };
 
@@ -23,7 +24,7 @@ class SimulatedMotor: public IMotor{
     bool healthy() override{
         return true;
     }
-    double velocity() const{
+    double velocity() const override{
         return velocity_;
     }
 

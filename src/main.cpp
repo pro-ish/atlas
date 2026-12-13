@@ -5,14 +5,20 @@
 #include "atlas/fault_manager.hpp"
 #include "atlas/command.hpp"
 #include "atlas/watchdog.hpp"
+#include "atlas/thread_guard.hpp"
 #include <iostream>
 #include <chrono>
 #include <thread>
 #include <atomic>
 #include <mutex>
 #include <memory>
+#include <stdexcept>
 
 int main(){
+      try
+      {
+      
+      
       RobotState state;
       Command command;
       Logger logger;
@@ -20,25 +26,24 @@ int main(){
       SimulatedDistanceSensor sensor(5);
       FaultManager fault_manager(state,logger);
       Watchdog watchdog{std::chrono::milliseconds{500}};
-  
       std::atomic<bool> sensor_timeout{false}; 
       watchdog.setTimeoutCallback(
             [&sensor_timeout](){
                   sensor_timeout = true;
             }
       );
-      std::cout << "Entering scope\n";
-      {
-            auto test_motor = std::make_unique<SimulatedMotor>();
-            test_motor->setVelocity(1.0);
-            std::cout << "Motor is operational\n";
-      }
-      std::cout << "Leaving scope\n";
       std::mutex reading_mutex;
       ISensor& sensor_interface = sensor;
       SensorReading reading= sensor_interface.read(); 
-      SimulatedMotor motor;
-      IMotor& motor_interface = motor;
+      //SimulatedMotor motor;
+      //IMotor& motor_interface = motor;
+      std::unique_ptr<IMotor> motor;
+      bool slow_mode = true;
+      if (slow_mode) {
+          motor = std::make_unique<SimulatedSlowMotor>();
+      } else {
+          motor = std::make_unique<SimulatedMotor>();
+      }
       std::atomic<bool> running{true};
       auto thread1 = [&running, &reading, &reading_mutex, &watchdog]() {
             while(running) {
@@ -57,6 +62,7 @@ int main(){
       std::lock_guard<std::mutex> lock(reading_mutex);
       reading = sensor_interface.read();
       }
+      ThreadGuard guard(running, t1);
       transitionTo(state, OperatingMode::READY, logger);
       transitionTo(state, OperatingMode::RUNNING, logger);
 
@@ -91,12 +97,12 @@ int main(){
             }
 
             if (fault_manager.HasFault()){
-                  if (motor.velocity() != 0.0) {
+                  if (motor->velocity() != 0.0) {
                         logger.log(LogLevel::WARN, "MOTOR safe_stop");
                   }
-                  motor_interface.stop();}
+                  motor->stop();}
             else {
-                  motor_interface.setVelocity(command.linear_velocity); 
+                  motor->setVelocity(command.linear_velocity); 
                   logger.log(LogLevel::INFO,"linear_velocity:"+std::to_string(command.linear_velocity));
             }      
             logger.log(
@@ -105,13 +111,16 @@ int main(){
             " | Mode: " + modeToString(state.mode) +
             " | CMD linear: " + std::to_string(command.linear_velocity) +
             " | CMD angular: " + std::to_string(command.angular_velocity) +
-            " | Motor simulated_velocity: " + std::to_string(motor.velocity())
+            " | Motor simulated_velocity: " + std::to_string(motor->velocity())
             );
             std::this_thread::sleep_for(std::chrono::milliseconds{100});
       }
-      running = false;
-      t1.join();
       return 0;
+      }
+      catch(const std::exception& e)
+      {
+            std::cerr << e.what() << '\n';
+      }
 }
 /*
     RobotState state;  

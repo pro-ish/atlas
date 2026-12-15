@@ -6,6 +6,7 @@
 #include "atlas/command.hpp"
 #include "atlas/watchdog.hpp"
 #include "atlas/thread_guard.hpp"
+#include "atlas/kinematics.hpp"
 #include <iostream>
 #include <chrono>
 #include <thread>
@@ -13,16 +14,12 @@
 #include <mutex>
 #include <memory>
 #include <stdexcept>
-
 int main(){
       try
       {
-      
-      
-      RobotState state;
+            RobotState state;
       Command command;
       Logger logger;
-
       SimulatedDistanceSensor sensor(5);
       FaultManager fault_manager(state,logger);
       Watchdog watchdog{std::chrono::milliseconds{500}};
@@ -32,6 +29,9 @@ int main(){
                   sensor_timeout = true;
             }
       );
+      Pose2D pose{};
+      constexpr auto tick_period = std::chrono::milliseconds{100};
+      constexpr double dt_seconds = std::chrono::duration<double>(tick_period).count();
       std::mutex reading_mutex;
       ISensor& sensor_interface = sensor;
       SensorReading reading= sensor_interface.read(); 
@@ -65,9 +65,7 @@ int main(){
       ThreadGuard guard(running, t1);
       transitionTo(state, OperatingMode::READY, logger);
       transitionTo(state, OperatingMode::RUNNING, logger);
-
       logger.log(LogLevel::INFO, "ATLAS initialized.");
-
       //testing loop
       for(int i=0; i<20; i++){
             SensorReading current_reading = sensor_interface.read();
@@ -81,10 +79,10 @@ int main(){
                   LogLevel::INFO,
                   "SENSOR distance=" + std::to_string(current_reading.value) +
                   " valid=" + (current_reading.valid ? "true" : "false") +
-                  " age_ms=" + std::to_string(age.count()));     
+                  " age_ms=" + std::to_string(age.count()));
             command.linear_velocity = 0.1*i;
             command.angular_velocity = 0.05*i;
-
+            auto applied = command;
             // if (watchdog.hasTimedOut(reading)){
             // if(!fault_manager.HasFault()){
             //       fault_manager.raiseFault(FaultCode::SensorTimeout);
@@ -100,11 +98,20 @@ int main(){
                   if (motor->velocity() != 0.0) {
                         logger.log(LogLevel::WARN, "MOTOR safe_stop");
                   }
-                  motor->stop();}
+                  motor->stop();
+                  applied = {0.0,0.0};}
             else {
                   motor->setVelocity(command.linear_velocity); 
-                  logger.log(LogLevel::INFO,"linear_velocity:"+std::to_string(command.linear_velocity));
-            }      
+                  logger.log(LogLevel::INFO,"linear_velocity:"+std::to_string(command.linear_velocity));}
+                  applied.linear_velocity = motor->velocity();
+            pose = integratePose(pose, applied, dt_seconds);
+            logger.log(
+                  LogLevel::INFO,
+                  "Pose= x:" + std::to_string(pose.x) + "y:"
+                  + std::to_string(pose.y) + "yaw:"
+                  + std::to_string(pose.yaw)  +
+                  " applied linear_velocity=" + std::to_string(applied.linear_velocity) +
+            " applied angular velocity="+ std::to_string(applied.angular_velocity));
             logger.log(
             LogLevel::INFO,
             "Iteration: " + std::to_string(i) +
@@ -113,7 +120,7 @@ int main(){
             " | CMD angular: " + std::to_string(command.angular_velocity) +
             " | Motor simulated_velocity: " + std::to_string(motor->velocity())
             );
-            std::this_thread::sleep_for(std::chrono::milliseconds{100});
+            std::this_thread::sleep_for(tick_period);
       }
       return 0;
       }
